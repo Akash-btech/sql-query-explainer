@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SQL Query Explainer — Understand any query in plain English</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>🔍 SQL Query Explainer</h1>
+  <p>Paste any SQL query — get a plain-English breakdown, complexity score and optimisation warnings.</p>
+</header>
+
+<main>
+  <section class="card">
+    <div class="samples">
+      <span>Try a sample:</span>
+      {% for name, sql in samples.items() %}
+      <button type="button" class="chip" data-sql="{{ sql }}">{{ name }}</button>
+      {% endfor %}
+    </div>
+    <textarea id="sql" rows="9" spellcheck="false"
+      placeholder="SELECT ... FROM ... WHERE ..."></textarea>
+    <button id="explainBtn">Explain Query →</button>
+    <p id="error" class="error"></p>
+  </section>
+
+  <section id="results" class="hidden">
+    <div class="grid">
+      <div class="card span2">
+        <h2>📝 What this query does</h2>
+        <p id="summary"></p>
+        <div class="badges" id="badges"></div>
+      </div>
+      <div class="card">
+        <h2>📊 Complexity</h2>
+        <div class="gauge"><div id="gaugeFill"></div></div>
+        <p class="big"><span id="score"></span>/100 · <span id="level"></span></p>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>🗂️ Tables &amp; Joins</h2>
+        <ul id="tables"></ul>
+        <ul id="joins"></ul>
+      </div>
+      <div class="card">
+        <h2>⚙️ Logical execution order</h2>
+        <ol id="execOrder"></ol>
+        <p class="muted">SQL is not executed in the order it is written — FROM and WHERE run before SELECT.</p>
+      </div>
+      <div class="card">
+        <h2>⚠️ Optimisation warnings</h2>
+        <ul id="warnings"></ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>🧩 Clause-by-clause breakdown</h2>
+      <table id="clauseTable">
+        <thead><tr><th>Clause</th><th>Your code</th><th>What it means</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" id="historyCard">
+    <h2>🕘 Recent queries</h2>
+    <ul id="history">
+      {% for h in history %}
+      <li><b>{{ h.type }}</b> · complexity {{ h.complexity }} · {{ h.at }}<br>
+          <code>{{ h.query[:110] }}{% if h.query|length > 110 %}…{% endif %}</code></li>
+      {% else %}
+      <li class="muted">No queries explained yet.</li>
+      {% endfor %}
+    </ul>
+  </section>
+</main>
+
+<footer>Built by Akash Ramesh · Python · Flask · SQL</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+
+document.querySelectorAll('.chip').forEach(btn => {
+  btn.addEventListener('click', () => { $('sql').value = btn.dataset.sql; explain(); });
+});
+$('explainBtn').addEventListener('click', explain);
+
+async function explain() {
+  $('error').textContent = '';
+  const res = await fetch('/api/explain', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({sql: $('sql').value})
+  });
+  const d = await res.json();
+  if (d.error) { $('error').textContent = d.error; return; }
+
+  $('results').classList.remove('hidden');
+  $('summary').textContent = d.summary;
+  $('score').textContent = d.complexity;
+  $('level').textContent = d.level;
+  $('gaugeFill').style.width = d.complexity + '%';
+
+  const badges = [d.query_type,
+    d.subqueries + ' subquery(ies)',
+    ...d.aggregates.map(a => a + '()'),
+    ...d.functions.map(f => f + '()')];
+  $('badges').innerHTML = badges.map(b => `<span class="badge">${b}</span>`).join('');
+
+  $('tables').innerHTML = d.tables.length
+    ? d.tables.map(t => `<li>🗄️ <b>${t}</b></li>`).join('')
+    : '<li class="muted">No tables detected</li>';
+  $('joins').innerHTML = d.joins.map(j =>
+    `<li>🔗 ${j.type} → <b>${j.table}</b></li>`).join('');
+
+  $('execOrder').innerHTML = d.execution_order.map(s => `<li>${s}</li>`).join('');
+  $('warnings').innerHTML = d.warnings.map(w => `<li>${w}</li>`).join('');
+
+  document.querySelector('#clauseTable tbody').innerHTML = d.clauses.map(c =>
+    `<tr><td><b>${c.clause}</b></td><td><code>${c.body}</code></td><td>${c.note}</td></tr>`
+  ).join('');
+
+  if (d.history) {
+    $('history').innerHTML = d.history.map(h =>
+      `<li><b>${h.type}</b> · complexity ${h.complexity} · ${h.at}<br>` +
+      `<code>${h.query.slice(0,110)}${h.query.length>110?'…':''}</code></li>`).join('');
+  }
+  $('results').scrollIntoView({behavior: 'smooth'});
+}
+</script>
+</body>
+</html>
